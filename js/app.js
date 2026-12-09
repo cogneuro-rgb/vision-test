@@ -370,7 +370,7 @@
   /* ======================================================================
    * Visual field (computer only)
    * ==================================================================== */
-  const STIM_MS = 200, WINDOW_MS = 1500;
+  const STIM_MS = 200;               // response window: V.PressMonitor (1000–1500 ms, adapts to the patient)
   function fieldOpts() { return { seq: segValue('fd-eyes') || 'RL', strategy: segValue('fd-strat') || 'screen', distMm: 10 * (+segValue('fd-dist') || 30) }; }
   function updateFieldCover() {
     const cal = getCal(), o = fieldOpts(), box = $('fd-cover');
@@ -398,13 +398,14 @@
     catch (e) { /* fullscreen refused: run in the window */ }
     await new Promise(r => setTimeout(r, 400));
     const cal = getCal();
-    fd = { eye, opts: run.opts, cal, state: 'intro', awaiting: false, stray: 0, early: 0, start: new Date(), activeMs: 0, runSince: null };
+    fd = { eye, opts: run.opts, cal, state: 'intro', awaiting: false, reminders: 0, lastReminder: -1e12, start: new Date(), activeMs: 0, runSince: null };
     fd.engine = null; fd.levels = {};
     fdLayout(); fdBase();
     fdMsg(fdIntroText() + fdSizeWarning());
   }
   const fdIntroText = () => `<b>${EYE[fd.eye].toUpperCase()}</b> – the ${fd.eye === 'R' ? 'left' : 'right'} eye covered.<br>Keep looking at the <b>orange dot</b>.<br>
-      Press <b>SPACE</b> or click whenever you see a flash of light.<br><br>Press <b>SPACE</b> to start.`;
+      Press <b>SPACE</b> or click whenever you see a flash of light.<br>
+      Press <b>only</b> when you see one – presses without a flash are counted.<br><br>Press <b>SPACE</b> to start.`;
   // The test needs enough screen: at least 20 of the 54 points and the blind spot (for fixation monitoring).
   function fdSizeWarning() {
     const lay = fd.layout, ts = V.temporalSign(fd.eye);
@@ -439,44 +440,73 @@
     fd.ctx.beginPath(); fd.ctx.arc(px, py, r, 0, 2 * Math.PI); fd.ctx.fill();
   }
   function fdClearTimers() { clearTimeout(fd.winT); clearTimeout(fd.nextT); cancelAnimationFrame(fd.raf); }
-  function fdSchedule(ms) { clearTimeout(fd.nextT); fd.nextT = setTimeout(fdPresent, ms); }
+  function fdSchedule(ms) { clearTimeout(fd.nextT); fd.nextAt = performance.now() + ms; fd.nextT = setTimeout(fdPresent, ms); }
   function fdPresent() {
     if (!fd || fd.state !== 'running') return;
     const t = fd.engine.next();
     if (!t) return fdFinish(false);
     fd.cur = t;
-    if (t.kind === 'fp') { fd.onset = performance.now(); fd.awaiting = true; fd.winT = setTimeout(fdNoResponse, WINDOW_MS); return; }
+    if (t.kind === 'fp') { fd.onset = performance.now(); fd.awaiting = true; fd.winT = setTimeout(fdNoResponse, fd.mon.open(fd.onset, 'fp')); return; }
     fd.raf = requestAnimationFrame(() => {
       if (!fd || fd.state !== 'running' || fd.cur !== t) return;
       fdStim(t);
       fd.onset = performance.now(); fd.awaiting = true;
+      const winMs = fd.mon.open(fd.onset, t.kind);
       const off = () => { if (!fd) return; if (performance.now() - fd.onset >= STIM_MS - 8) fdBase(); else fd.raf = requestAnimationFrame(off); };
       fd.raf = requestAnimationFrame(off);
-      fd.winT = setTimeout(fdNoResponse, WINDOW_MS);
+      fd.winT = setTimeout(fdNoResponse, winMs);
     });
   }
   function fdNoResponse() {
     if (!fd || !fd.awaiting) return;
-    fd.awaiting = false; fd.engine.respond(false);
+    fd.awaiting = false; fd.mon.close(performance.now()); fd.engine.respond(false);
     fdSchedule(rand(250, 650));
   }
   function fdPress() {
     if (!fd) return;
-    if (fd.state === 'intro' || fd.state === 'paused') return fdResume();
+    if (fd.state === 'intro' || fd.state === 'paused') {
+      if (fd.state === 'paused' && performance.now() - fd.pausedAt < 1200) return;   // a stray press must not dismiss the pause message at once
+      return fdResume();
+    }
     if (fd.state !== 'running') return;
-    if (!fd.awaiting) { fd.stray++; return; }
-    const rt = performance.now() - fd.onset;
-    if (rt < 120) { fd.early++; return; }
-    fd.awaiting = false; clearTimeout(fd.winT);
-    fd.engine.respond(true, Math.round(rt));
-    fdSchedule(rand(550, 1000));
+    // every press is classified: response to a flash, too fast, blank catch trial, late, stray, or double click (V.PressMonitor)
+    const now = performance.now(), res = fd.mon.press(now);
+    switch (res.type) {
+      case 'debounce': return;
+      case 'late': fd.engine.notePress('late'); return;
+      case 'seen': case 'fp':
+        fd.awaiting = false; clearTimeout(fd.winT);
+        fd.engine.respond(true, Math.round(res.rt));
+        fdSchedule(rand(550, 1000));
+        if (res.type === 'fp') fdFpCheck(now);
+        return;
+      case 'anticipation':                       // faster than any real response: false positive, the flash is shown again later
+        fd.awaiting = false; clearTimeout(fd.winT);
+        fd.engine.notePress('anticipation'); fd.engine.discard();
+        fdSchedule(rand(800, 1300)); fdFpCheck(now);
+        return;
+      default:                                   // stray: no flash on screen
+        fd.engine.notePress('stray');
+        // keep the next flash away from a random press so it cannot be credited as "seen"
+        if (fd.nextAt - now < 800) fdSchedule(rand(800, 1300));
+        fdFpCheck(now);
+    }
   }
-  function fdPause() {
+  // Repeated presses without a flash: pause once in a while and remind the patient (counted as reminders).
+  function fdFpCheck(now) {
     if (!fd || fd.state !== 'running') return;
-    fd.state = 'paused'; fdClearTimers(); fd.awaiting = false;
+    if (fd.mon.recentFp(now, 15000) >= 3 && now - fd.lastReminder > 60000) {
+      fd.lastReminder = now; fd.reminders++;
+      fdPause('You pressed when there was <b>no flash</b>.<br>Press <b>only</b> when you actually see a light – it is normal to miss many of them.<br><br>Press <b>SPACE</b> to continue.');
+    }
+  }
+  function fdPause(msg) {
+    if (!fd || fd.state !== 'running') return;
+    fd.state = 'paused'; fd.pausedAt = performance.now(); fdClearTimers();
+    if (fd.awaiting) { fd.awaiting = false; fd.mon.abort(); fd.engine.discard(); }   // the interrupted trial is repeated later
     if (fd.runSince) { fd.activeMs += performance.now() - fd.runSince; fd.runSince = null; }
     fdBase();
-    fdMsg('Paused.<br>Press <b>SPACE</b> to continue · <b>Q</b> to stop the test.');
+    fdMsg((typeof msg === 'string' ? msg : 'Paused.<br>Press <b>SPACE</b> to continue') + ' · <b>Q</b> to stop the test.');
   }
   async function fdResume() {
     if (fd.resuming) return;
@@ -497,6 +527,7 @@
       const warn = fdSizeWarning();
       if (warn) { fdBase(); fdMsg(fdIntroText() + warn); return; }
       fd.engine = new V.FieldEngine({ points: fd.layout.points, eye: fd.eye, strategy: fd.opts.strategy, fitsFn: fd.layout.fits });
+      fd.mon = new V.PressMonitor();
       fd.W0 = fd.W; fd.H0 = fd.H; fd.layout0 = fd.layout;
     }
     fd.state = 'running'; fd.runSince = performance.now();
@@ -513,7 +544,7 @@
     if (!res.points.some(p => p.status !== 'untested')) { afterEye('<p class="empty">No result (stopped before any point was tested).</p>'); return; }
     S.field[f.eye] = Object.assign(res, { date: f.start.toISOString(), distMm: f.opts.distMm, stopped, durationS: Math.round(f.activeMs / 1000),
       maxH: V.round(f.layout0.maxH, 1), maxV: V.round(f.layout0.maxV, 1), screenCm: [V.round(f.W0 / f.cal.pxPerMm / 10, 1), V.round(f.H0 / f.cal.pxPerMm / 10, 1)],
-      stray: f.stray, early: f.early, pxPerMm: f.cal.pxPerMm });
+      reminders: f.reminders, responseWindowMs: f.mon ? f.mon.windowMs() : null, pxPerMm: f.cal.pxPerMm });
     afterEye(fieldBlockHtml(S.field[f.eye], 'step'));
     drawFieldCanvases();
   }
@@ -527,7 +558,8 @@
 
   function relText(r) {
     const a = x => (x[1] ? `${x[0]}/${x[1]}` : '–');
-    return `Fixation losses ${a(r.fl)} · false positives ${a(r.fp)} · false negatives ${a(r.fn)}`;
+    const fp = r.fpOpp ? `${Math.round(100 * r.fpRate)}% (${r.fpEvents} of ${r.fpOpp}: ${r.fp[0]} on blank trials, ${r.stray} between flashes, ${r.anticipations} too fast)` : a(r.fp);
+    return `Fixation losses ${a(r.fl)} · false positives ${fp} · false negatives ${a(r.fn)}`;
   }
   function fieldBlockHtml(r, where) {
     const s = r.summary, good = /^No /.test(s.pattern);
@@ -725,10 +757,10 @@
       row([EYE_SHORT[e], pl.n, pl.kind, pl.kind === 'classify' ? `${pl.left}/${pl.right}` : (pl.type || ''), pl.level || '', pl.delta || '', pl.answer, x.response, x.correct ? 1 : 0, S.colour[e].rts[i]]); }));
     L.push(''); row(['[Visual field]']);
     row(['eye', 'date', 'strategy', 'distance_cm', 'extent_h_deg', 'extent_v_deg', 'points_tested', 'points_beyond_screen', 'reference_db', 'blind_spot_x', 'blind_spot_y',
-      'fixation_losses', 'fl_trials', 'false_pos', 'fp_trials', 'false_neg', 'fn_trials', 'reliable', 'pattern', 'def_sup_left', 'def_sup_right', 'def_inf_left', 'def_inf_right', 'duration_s', 'stopped']);
+      'fixation_losses', 'fl_trials', 'false_pos', 'fp_trials', 'false_neg', 'fn_trials', 'fp_rate_all', 'fp_events_all', 'fp_opportunities', 'presses_between_flashes', 'presses_too_fast', 'late_presses', 'fp_reminders', 'response_window_ms', 'reliable', 'pattern', 'def_sup_left', 'def_sup_right', 'def_inf_left', 'def_inf_right', 'duration_s', 'stopped']);
     EYE_ORDER.filter(e => S.field[e]).forEach(e => { const r = S.field[e], rl = r.reliability, qd = r.summary.quadrants, f = g => (g.n ? `${g.defects}/${g.n}` : '');
       row([EYE_SHORT[e], r.date, r.strategy, r.distMm / 10, r.maxH, r.maxV, r.points.length, r.notTested.length, r.ref, r.blindSpot ? r.blindSpot.x : '', r.blindSpot ? r.blindSpot.y : '',
-        rl.fl[0], rl.fl[1], rl.fp[0], rl.fp[1], rl.fn[0], rl.fn[1], rl.reliable ? 1 : 0, r.summary.pattern, f(qd.supL), f(qd.supR), f(qd.infL), f(qd.infR), r.durationS, r.stopped ? 1 : 0]); });
+        rl.fl[0], rl.fl[1], rl.fp[0], rl.fp[1], rl.fn[0], rl.fn[1], rl.fpRate == null ? '' : V.round(rl.fpRate, 3), rl.fpEvents, rl.fpOpp, rl.stray, rl.anticipations, rl.late, r.reminders, r.responseWindowMs, rl.reliable ? 1 : 0, r.summary.pattern, f(qd.supL), f(qd.supR), f(qd.infL), f(qd.infR), r.durationS, r.stopped ? 1 : 0]); });
     L.push(''); row(['[Visual field points]']);
     row(['eye', 'x_deg', 'y_deg', 'eccentricity_deg', 'status', 'threshold_db', 'expected_db', 'deviation_db', 'screening_db', 'presentations', 'near_blind_spot']);
     EYE_ORDER.filter(e => S.field[e]).forEach(e => {

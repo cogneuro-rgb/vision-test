@@ -9,7 +9,7 @@ All data stay on the device; nothing is uploaded.
 |---|---|---|---|
 | **Visual acuity** | phone, tablet, computer | Tumbling E or Landolt C, crowding bars, sized for the calibrated screen and viewing distance (40 cm – 8 m); fast single-optotype descent, then 5 per line (pass ≥ 3) | logMAR letter score, Snellen 6/ and 20/, decimal |
 | **Colour vision** | phone, tablet, computer | 12 generated dot plates: demonstration, red–green on the protan and deutan confusion lines at 3 strengths, 2 protan/deutan classification plates, 3 blue–yellow (tritan) plates | normal / red–green (protan or deutan, mild–severe) / blue–yellow / combined (acquired pattern) |
-| **Visual field** | laptop or desktop only | 24-2 grid on a flat screen, Goldmann III-size stimuli, blind-spot fixation monitoring, false-positive and false-negative catch trials; threshold-related screening or 4-2 dB threshold | field map, hemianopic / quadrantic / altitudinal pattern, reliability indices |
+| **Visual field** | laptop or desktop only | 24-2 grid on a flat screen, Goldmann III-size stimuli, blind-spot fixation monitoring, false-negative catch trials, false positives from every press without a flash (blank catch trials, presses between flashes, presses < 150 ms after onset; double clicks ignored, response window adapted to the patient); threshold-related screening or 4-2 dB threshold | field map, hemianopic / quadrantic / altitudinal pattern, reliability indices |
 
 **Install:** iPhone – open the link in Safari → Share → *Add to Home Screen*. Android – Chrome → ⋮ → *Install app*. Computer – open the link (Chrome/Edge can install it from the address bar).
 

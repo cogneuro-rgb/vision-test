@@ -375,6 +375,8 @@
       this.primary.forEach(p => { p.sc = new Staircase(this.o.startDb, this.o.maxDb); p.isPrimary = true; p.state = 'active'; });
       this.phase = 'primary'; this.ref = null;
       this.catch = { fl: [0, 0], fp: [0, 0], fn: [0, 0] };          // [errors, trials]
+      this.press = { stray: 0, anticipation: 0, late: 0 };            // presses not caused by a flash (see PressMonitor)
+      this.discarded = 0;                                             // trials thrown away because of an anticipatory press
       this.since = { fl: 0, fp: 0, fn: 0 };
       this.nextAt = { fl: this._interval(this.o.catchFL), fp: this._interval(this.o.catchFP), fn: this._interval(this.o.catchFN) };
       this.trials = []; this.cur = null; this.lastPoint = -1;
@@ -439,6 +441,10 @@
       const db = p.sc ? p.sc.level : (p.stage === 'screen' ? p.screenDb : 0);
       return (this.cur = { kind: 'stim', point: p.id, x: p.x, y: p.y, db });
     }
+    /** Record a press that was not a response to a flash: 'stray' (no flash on screen), 'anticipation' (< 150 ms after onset), 'late'. */
+    notePress(type) { if (type in this.press) this.press[type]++; }
+    /** Throw away the current trial (anticipatory press): the point is simply presented again later. */
+    discard() { if (this.cur) { this.cur = null; this.discarded++; } }
     respond(seen, rt) {
       const c = this.cur; if (!c) return;
       this.cur = null; seen = !!seen;
@@ -483,17 +489,72 @@
           dev, screenDb: p.screenDb != null ? p.screenDb : null, n: p.n, nearBS: !!p.nearBS, primary: !!p.isPrimary };
       });
       const rate = a => (a[1] ? a[0] / a[1] : null);
-      const rel = { fl: this.catch.fl, fp: this.catch.fp, fn: this.catch.fn, flRate: rate(this.catch.fl), fpRate: rate(this.catch.fp), fnRate: rate(this.catch.fn) };
+      const rel = { fl: this.catch.fl, fp: this.catch.fp, fn: this.catch.fn, flRate: rate(this.catch.fl), fpCatchRate: rate(this.catch.fp), fnRate: rate(this.catch.fn) };
+      // False positives: presses on blank catch trials + presses with no flash on screen + presses too fast to be a response.
+      // Every trial is followed by a pause in which a press is a false positive, so opportunities = trials + discarded + catch trials.
+      rel.stray = this.press.stray; rel.anticipations = this.press.anticipation; rel.late = this.press.late;
+      rel.fpEvents = this.catch.fp[0] + this.press.stray + this.press.anticipation;
+      rel.fpOpp = this.catch.fp[1] + this.trials.length + this.discarded;
+      rel.fpRate = rel.fpOpp ? rel.fpEvents / rel.fpOpp : null;
       rel.flags = [];
       if (!this.bs.found) rel.flags.push('blind spot not found – fixation not monitored');
       if (rel.flRate != null && rel.flRate > 0.2 && rel.fl[0] >= 2) rel.flags.push('fixation losses > 20%');
-      if (rel.fpRate != null && rel.fpRate > 0.15 && rel.fp[0] >= 2) rel.flags.push('false positives > 15%');
+      if ((rel.fpRate != null && rel.fpRate > 0.15 && rel.fpEvents >= 3) || (rel.fpCatchRate != null && rel.fpCatchRate > 0.33 && rel.fp[0] >= 2))
+        rel.flags.push(`false positives ${Math.round(100 * rel.fpRate)}% (presses without a flash; limit 15%)`);
       if (rel.fnRate != null && rel.fnRate > 0.33 && rel.fn[0] >= 2) rel.flags.push('false negatives > 33%');
       rel.reliable = rel.flags.length === 0;
       const summary = summariseField(pts, o.eye);
       return { eye: o.eye, strategy: o.strategy, ref: this.ref, blindSpot: this.bs.found, points: pts, notTested: this.notTested,
         reliability: rel, summary, complete: this.phase === 'done', nTrials: this.trials.length };
     }
+  }
+
+  /**
+   * Classifies every press during the field test (times in ms, any clock):
+   *   seen         – inside a flash's response window, at least minRt after onset
+   *   anticipation – inside a window but faster than minRt (150 ms): too fast to be a response to the flash → false positive, trial discarded
+   *   fp           – inside the window of a blank catch trial → false positive
+   *   late         – within lateMs after a window closed with no response: a slow genuine response, ignored (not counted twice)
+   *   stray        – any other press (no flash on screen) → false positive
+   *   debounce     – within debounceMs of the previous press (double click, key bounce) → ignored
+   * The response window adapts to the patient: 1500 ms at first; after 6 responses mean + 3 SD + 200 ms, kept within 1000–1500 ms.
+   */
+  class PressMonitor {
+    constructor(o) {
+      this.o = Object.assign({ minRt: 150, debounceMs: 120, lateMs: 350, maxWin: 1500, minWin: 1000 }, o);
+      this.rts = []; this.win = null; this.lastPress = -1e12; this.lastMiss = null;
+      this.counts = { seen: 0, anticipation: 0, fp: 0, late: 0, stray: 0, debounce: 0 };
+      this.fpTimes = [];
+    }
+    windowMs() {
+      const r = this.rts; if (r.length < 6) return this.o.maxWin;
+      const m = r.reduce((s, v) => s + v, 0) / r.length;
+      const sd = Math.sqrt(r.reduce((s, v) => s + (v - m) * (v - m), 0) / (r.length - 1));
+      return clamp(Math.round(m + 3 * sd + 200), this.o.minWin, this.o.maxWin);
+    }
+    open(t, kind) { this.win = { onset: t, kind, len: this.windowMs() }; this.lastMiss = null; return this.win.len; }
+    /** Abandon the open window without scoring it (test paused). */
+    abort() { this.win = null; this.lastMiss = null; }
+    /** The window ended without a response. */
+    close(t) { if (this.win) { this.win = null; this.lastMiss = t; } }
+    press(t) {
+      const gap = t - this.lastPress; this.lastPress = t;
+      if (gap < this.o.debounceMs) { this.counts.debounce++; return { type: 'debounce' }; }
+      const w = this.win;
+      if (w && t - w.onset > w.len) { this.win = null; this.lastMiss = w.onset + w.len; }
+      if (w && t - w.onset <= w.len) {
+        const rt = t - w.onset; this.win = null;
+        if (w.kind === 'fp') return this._fp('fp', t, rt);
+        if (rt < this.o.minRt) return this._fp('anticipation', t, rt);
+        if (w.kind === 'stim' || w.kind === 'fn') { this.rts.push(rt); if (this.rts.length > 40) this.rts.shift(); }
+        this.counts.seen++; return { type: 'seen', rt };
+      }
+      if (this.lastMiss != null && t - this.lastMiss <= this.o.lateMs) { this.lastMiss = null; this.counts.late++; return { type: 'late' }; }
+      return this._fp('stray', t);
+    }
+    _fp(type, t, rt) { this.counts[type]++; this.fpTimes.push(t); return { type, rt }; }
+    /** Number of false-positive presses in the last spanMs. */
+    recentFp(t, spanMs) { return this.fpTimes.filter(x => t - x <= spanMs).length; }
   }
 
   function summariseField(pts, eye) {
@@ -543,7 +604,7 @@
     optotypeMm, snellen, acuityLines, AcuityTest, ORIENT_NAMES,
     srgbEncode, srgbDecode, uvY2lin, lin2uvY, inGamut, lin2rgb8, COPUNCTAL, confusionDir,
     PLATE_LEVELS, PLATE, buildPlates, scorePlate, scoreColour, AXIS_NAME,
-    grid242, temporalSign, degToMm, stimRadiusMm, fieldLayout, fieldLevel, FIELD_BG_LIN, Staircase, FieldEngine,
+    grid242, temporalSign, degToMm, stimRadiusMm, fieldLayout, fieldLevel, FIELD_BG_LIN, Staircase, FieldEngine, PressMonitor,
     summariseField, GOLDMANN_III
   };
 });
