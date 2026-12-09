@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0f7c8c">
+  <meta name="description" content="Visual acuity, colour vision and visual field tests for phone and computer. Runs in the browser; nothing is uploaded.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vision Test">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/favicon-32.png">
+  <title>Vision Test</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2.5 16C6 9.5 10.6 6.5 16 6.5S26 9.5 29.5 16C26 22.5 21.4 25.5 16 25.5S6 22.5 2.5 16Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="16" cy="16" r="5.4" fill="currentColor"/></svg>
+      <span>Vision Test</span>
+    </div>
+    <button id="btn-home" class="link hidden" type="button">Tests</button>
+  </header>
+
+  <main>
+    <!-- ============ Patient details ============ -->
+    <section id="screen-patient" class="screen active">
+      <div id="install-hint" class="card install-hint hidden">
+        <div>
+          <h2>Install on this iPhone</h2>
+          <p>Tap <b>Share</b> <svg class="ios-share" viewBox="0 0 20 24" aria-label="Share icon"><path d="M10 2v13M5.5 6.5 10 2l4.5 4.5M6 10H3v12h14V10h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            in Safari, then <b>Add to Home Screen</b>. Open the app from its icon; it then works full-screen and offline.</p>
+        </div>
+        <button id="btn-hint-close" class="link" type="button" aria-label="Hide">✕</button>
+      </div>
+
+      <form id="patient-form" class="card" novalidate>
+        <h2>Patient details</h2>
+        <label>Full name <span class="req">*</span>
+          <input id="p-name" type="text" autocomplete="off" required>
+        </label>
+        <div class="row">
+          <label>Age (years) <span class="req">*</span>
+            <input id="p-age" type="number" inputmode="numeric" min="0" max="120" required>
+          </label>
+          <label>Hospital ID <span class="req">*</span>
+            <input id="p-id" type="text" autocomplete="off" autocapitalize="characters" required>
+          </label>
+        </div>
+        <fieldset>
+          <legend>Gender <span class="req">*</span></legend>
+          <div class="seg" data-name="gender">
+            <button type="button" data-v="Male">Male</button>
+            <button type="button" data-v="Female">Female</button>
+            <button type="button" data-v="Other">Other</button>
+          </div>
+        </fieldset>
+        <label>Diagnosis / reason for testing
+          <input id="p-dx" type="text" autocomplete="off" placeholder="optional">
+        </label>
+        <fieldset>
+          <legend>Usual glasses / lenses</legend>
+          <div class="seg" data-name="specs">
+            <button type="button" data-v="None" class="on">None</button>
+            <button type="button" data-v="Glasses">Glasses</button>
+            <button type="button" data-v="Contact lenses">Contacts</button>
+          </div>
+        </fieldset>
+        <p id="form-error" class="error"></p>
+        <button id="btn-continue" class="primary big" type="submit">Continue</button>
+      </form>
+      <p class="footnote">Visual acuity and colour vision on phones, tablets and computers. Visual field on a computer.<br>
+        All data stay on this device; nothing is uploaded.</p>
+      <p class="footnote">Screening / research tool. Not a certified medical device.</p>
+    </section>
+
+    <!-- ============ Test menu ============ -->
+    <section id="screen-menu" class="screen">
+      <div class="card patient-line">
+        <div><b id="menu-patient"></b><div id="menu-patient2" class="muted small"></div></div>
+        <button id="btn-edit-patient" class="link" type="button">Edit</button>
+      </div>
+
+      <div class="card cal-card">
+        <div>
+          <h2>Screen calibration</h2>
+          <p id="cal-status" class="muted">Not calibrated</p>
+        </div>
+        <button id="btn-cal" class="secondary" type="button">Calibrate</button>
+      </div>
+
+      <div class="card test-card">
+        <div class="test-icon"><svg viewBox="0 0 32 32"><path d="M6 6h20v4H11v4h12v4H11v4h15v4H6z" fill="currentColor"/></svg></div>
+        <div class="test-body">
+          <h2>Visual acuity</h2>
+          <p class="muted small">Tumbling E or Landolt C, logMAR / Snellen. Phone or computer.</p>
+          <div id="sum-acuity" class="sum"></div>
+        </div>
+        <button id="btn-acuity" class="primary" type="button">Start</button>
+      </div>
+
+      <div class="card test-card">
+        <div class="test-icon"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="11" r="2.6" fill="currentColor"/><circle cx="18" cy="9" r="2" fill="currentColor"/><circle cx="22" cy="15" r="2.8" fill="currentColor"/><circle cx="12" cy="19" r="2.2" fill="currentColor"/><circle cx="18" cy="22" r="2.6" fill="currentColor"/></svg></div>
+        <div class="test-body">
+          <h2>Colour vision</h2>
+          <p class="muted small">12 dot plates: red–green (protan / deutan) and blue–yellow (tritan). Phone or computer.</p>
+          <div id="sum-colour" class="sum"></div>
+        </div>
+        <button id="btn-colour" class="primary" type="button">Start</button>
+      </div>
+
+      <div class="card test-card" id="card-field">
+        <div class="test-icon"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="1.8" fill="currentColor"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="23" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="22" r="1.2" fill="currentColor"/><circle cx="22" cy="21" r="1.2" fill="currentColor"/></svg></div>
+        <div class="test-body">
+          <h2>Visual field <span class="tag soft">computer</span></h2>
+          <p class="muted small">24-2 pattern with fixation monitoring. Laptop or desktop screen only.</p>
+          <div id="sum-field" class="sum"></div>
+          <p id="field-device-note" class="note hidden">The visual field test needs a computer (laptop or desktop): a phone screen is too small to reach the 20–30° field. Open this page on a computer.</p>
+        </div>
+        <button id="btn-field" class="primary" type="button">Start</button>
+      </div>
+
+      <div class="btn-grid">
+        <button id="btn-report" class="primary" type="button">Results &amp; export</button>
+        <button id="btn-new" class="secondary wide" type="button">New patient</button>
+      </div>
+      <p class="footnote">Screening / research tool. Not a certified medical device.</p>
+    </section>
+
+    <!-- ============ Calibration ============ -->
+    <section id="screen-cal" class="screen">
+      <div class="card">
+        <h2>Calibrate the screen size</h2>
+        <p>Hold a <b>bank card or ID card</b> (standard size) flat against the screen over the outline below and move the slider until the outline is <b>exactly the size of the card</b>.</p>
+        <p class="muted small">No card? Use a ruler: the long side of the outline must be <b>85.6 mm</b>. Keep browser zoom at 100% (on a computer); calibrate again if you change the zoom or the screen.</p>
+        <div class="cal-controls">
+          <button id="cal-minus" class="secondary round" type="button" aria-label="Smaller">−</button>
+          <input id="cal-slider" type="range" min="120" max="900" step="0.5" value="300" aria-label="Card width">
+          <button id="cal-plus" class="secondary round" type="button" aria-label="Larger">+</button>
+        </div>
+        <p id="cal-info" class="muted small center"></p>
+        <div class="cal-area"><div id="cal-card" class="cal-shape"><span class="chip"></span><span class="stripe"></span></div></div>
+        <div class="btn-grid two">
+          <button id="btn-cal-save" class="primary" type="button">Save calibration</button>
+          <button id="btn-cal-cancel" class="secondary" type="button">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Acuity setup ============ -->
+    <section id="screen-acuity" class="screen">
+      <div class="card">
+        <h2>Visual acuity – set-up</h2>
+        <fieldset>
+          <legend>Eyes</legend>
+          <div class="seg" data-name="ac-eyes">
+            <button type="button" data-v="RL" class="on">Right, then left</button>
+            <button type="button" data-v="R">Right</button>
+            <button type="button" data-v="L">Left</button>
+            <button type="button" data-v="B">Both</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Testing with</legend>
+          <div class="seg" data-name="ac-corr">
+            <button type="button" data-v="Without correction" class="on">No glasses</button>
+            <button type="button" data-v="With glasses / lenses">Glasses</button>
+            <button type="button" data-v="Pinhole">Pinhole</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Viewing distance (eye to screen)</legend>
+          <div class="seg" data-name="ac-dist">
+            <button type="button" data-v="0.4">40 cm</button>
+            <button type="button" data-v="1">1 m</button>
+            <button type="button" data-v="2">2 m</button>
+            <button type="button" data-v="3">3 m</button>
+            <button type="button" data-v="other">Other</button>
+          </div>
+          <input id="ac-dist-other" class="hidden" type="number" inputmode="decimal" min="0.25" max="6" step="0.05" placeholder="distance in metres, e.g. 2.5">
+        </fieldset>
+        <div class="row">
+          <fieldset>
+            <legend>Optotype</legend>
+            <div class="seg" data-name="ac-opt">
+              <button type="button" data-v="E" class="on">Tumbling E</button>
+              <button type="button" data-v="C">Landolt C</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Crowding bars</legend>
+            <div class="seg" data-name="ac-crowd">
+              <button type="button" data-v="1" class="on">On</button>
+              <button type="button" data-v="0">Off</button>
+            </div>
+          </fieldset>
+        </div>
+        <div id="ac-range" class="result-box hidden"></div>
+        <p id="ac-error" class="error"></p>
+        <h2 class="mt">How to test</h2>
+        <ol class="small">
+          <li>Good room light, screen brightness high. Measure the distance with a tape measure.</li>
+          <li><b>40 cm (near):</b> the patient holds the device and taps the direction. This tests near vision – people over about 45 need their reading glasses.</li>
+          <li><b>1 m or more:</b> fix the device at eye level; the patient says or points the direction and the examiner presses the arrow (or uses the keyboard arrow keys; <b>?</b> or space = cannot see).</li>
+          <li>Cover the other eye with the palm or an occluder without pressing.</li>
+        </ol>
+        <button id="btn-ac-start" class="primary big" type="button">Start acuity test</button>
+      </div>
+    </section>
+
+    <!-- ============ Colour setup ============ -->
+    <section id="screen-colour" class="screen">
+      <div class="card">
+        <h2>Colour vision – set-up</h2>
+        <fieldset>
+          <legend>Eyes</legend>
+          <div class="seg" data-name="cv-eyes">
+            <button type="button" data-v="RL" class="on">Right, then left</button>
+            <button type="button" data-v="B">Both eyes</button>
+            <button type="button" data-v="R">Right</button>
+            <button type="button" data-v="L">Left</button>
+          </div>
+        </fieldset>
+        <ol class="small">
+          <li>Screen brightness high. <b>Turn off</b> Night Shift / night light / True Tone / blue-light filter, dark or reading mode and any colour filters.</li>
+          <li>Good, ordinary room light. Normal reading distance (about 40–70 cm), usual reading glasses on.</li>
+          <li>Each plate shows a number made of dots. Type the number you see, or press <b>Nothing</b> if no number is seen. Answer within a few seconds.</li>
+          <li>Testing each eye separately helps to find acquired (optic nerve or retinal) defects; inherited defects affect both eyes equally.</li>
+        </ol>
+        <p class="note">Screen colours are not calibrated like printed Ishihara plates. A failed result should be confirmed with a clinical colour test.</p>
+        <button id="btn-cv-start" class="primary big" type="button">Start colour test</button>
+      </div>
+    </section>
+
+    <!-- ============ Field setup ============ -->
+    <section id="screen-field" class="screen">
+      <div class="card">
+        <h2>Visual field – set-up</h2>
+        <fieldset>
+          <legend>Eyes</legend>
+          <div class="seg" data-name="fd-eyes">
+            <button type="button" data-v="RL" class="on">Right, then left</button>
+            <button type="button" data-v="R">Right</button>
+            <button type="button" data-v="L">Left</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Strategy</legend>
+          <div class="seg" data-name="fd-strat">
+            <button type="button" data-v="screen" class="on">Screening (~2–3 min/eye)</button>
+            <button type="button" data-v="threshold">Threshold (~7 min/eye)</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Eye-to-screen distance</legend>
+          <div class="seg" data-name="fd-dist">
+            <button type="button" data-v="25">25 cm</button>
+            <button type="button" data-v="30" class="on">30 cm</button>
+            <button type="button" data-v="35">35 cm</button>
+            <button type="button" data-v="40">40 cm</button>
+          </div>
+        </fieldset>
+        <div id="fd-cover" class="result-box"></div>
+        <h2 class="mt">How to test</h2>
+        <ol class="small">
+          <li>Dim the room. Screen brightness at maximum. Sit with the eye level with the centre of the screen at the chosen distance (use a ruler; a chin rest or a stack of books helps to keep it).</li>
+          <li>Wear reading glasses if needed for the distance. Cover the other eye with a patch.</li>
+          <li>The test runs full screen. <b>Keep looking at the orange dot all the time.</b> Press <b>SPACE</b> (or click the mouse) each time a light flashes anywhere. Not every flash will be seen – that is normal.</li>
+          <li><b>Esc</b> pauses. Results show a map of seen and missed points with fixation losses, false positives and false negatives.</li>
+        </ol>
+        <p class="note">Screen perimetry is a screening aid. Its dB values are relative to this screen and are not comparable with Humphrey or Octopus results.</p>
+        <button id="btn-fd-start" class="primary big" type="button">Start field test</button>
+      </div>
+    </section>
+
+    <!-- ============ Step / between eyes ============ -->
+    <section id="screen-step" class="screen">
+      <div class="card">
+        <h2 id="step-title"></h2>
+        <div id="step-body"></div>
+        <div class="btn-grid two mt">
+          <button id="step-go" class="primary big" type="button">Start</button>
+          <button id="step-cancel" class="secondary" type="button">Back to tests</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Report ============ -->
+    <section id="screen-report" class="screen">
+      <div class="card">
+        <h2>Results</h2>
+        <div id="rep-patient" class="muted small"></div>
+      </div>
+      <div class="card"><h2>Visual acuity</h2><div id="rep-acuity"></div></div>
+      <div class="card"><h2>Colour vision</h2><div id="rep-colour"></div></div>
+      <div class="card"><h2>Visual field</h2><div id="rep-field"></div></div>
+      <div class="card">
+        <div class="btn-grid two">
+          <button id="btn-share" class="primary" type="button">Save report (PNG)</button>
+          <button id="btn-csv" class="secondary" type="button">Export data (CSV)</button>
+        </div>
+        <p id="save-msg" class="muted small center"></p>
+        <button id="btn-back-tests" class="secondary mt" type="button">Back to tests</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ Full-screen test views ============ -->
+  <div id="run-acuity" class="run hidden">
+    <div class="run-top">
+      <span id="ac-info"></span>
+      <button id="ac-stop" class="link" type="button">Stop</button>
+    </div>
+    <div id="ac-stage" class="run-stage"><canvas id="ac-canvas"></canvas></div>
+    <div class="ac-pad">
+      <button type="button" data-o="3" class="up" aria-label="Up">↑</button>
+      <button type="button" data-o="2" class="left" aria-label="Left">←</button>
+      <button type="button" data-o="-1" class="cant">Can't<br>see</button>
+      <button type="button" data-o="0" class="right" aria-label="Right">→</button>
+      <button type="button" data-o="1" class="down" aria-label="Down">↓</button>
+    </div>
+  </div>
+
+  <div id="run-colour" class="run hidden">
+    <div class="run-top">
+      <span id="cv-info"></span>
+      <button id="cv-stop" class="link" type="button">Stop</button>
+    </div>
+    <div id="cv-stage" class="cv-stage"><canvas id="cv-canvas"></canvas></div>
+    <div class="cv-answer"><span id="cv-answer">&nbsp;</span></div>
+    <div class="cv-pad">
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+      <button type="button" data-k="none" class="wide-k">Nothing</button><button type="button" data-k="0">0</button><button type="button" data-k="del" aria-label="Delete">⌫</button>
+      <button type="button" data-k="ok" class="ok-k">Next ›</button>
+    </div>
+  </div>
+
+  <div id="run-field" class="run field hidden">
+    <canvas id="fd-canvas"></canvas>
+    <div id="fd-msg" class="fd-msg"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="js/vision.js"></script>
+  <script src="js/draw.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
