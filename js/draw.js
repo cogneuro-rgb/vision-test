@@ -38,26 +38,30 @@
   /* ---------------- colour plates ----------------
    * Non-overlapping dots (large first, then smaller ones fill the gaps) inside a circle. A dot belongs to a
    * digit when most of it lies inside that digit's mask. Every dot gets its own random lightness.          */
-  function digitMasks(M, digits) {
+  // Digit style: plain bold sans-serif (no extra outline) so 6/0/8/9 and 2/3 keep open, distinct shapes.
+  const PLATE_STYLE = { weight: 700, stroke: 0, rMax: 0.017, rMin: 0.0055 };
+  function digitMasks(M, digits, st) {
     const masks = [];
-    const fs = digits.length > 1 ? M * 0.5 : M * 0.62;
+    const fs = digits.length > 1 ? M * 0.54 : M * 0.66;
     const xs = digits.length > 1 ? [M * 0.33, M * 0.67] : [M / 2];
     digits.forEach((d, i) => {
       const c = document.createElement('canvas'); c.width = c.height = M;
       const g = c.getContext('2d');
-      g.font = `900 ${fs}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+      g.font = `${st.weight} ${fs}px Arial, "Helvetica Neue", Helvetica, Roboto, sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'alphabetic';
       const m = g.measureText(String(d));
       const asc = m.actualBoundingBoxAscent || fs * 0.72, desc = m.actualBoundingBoxDescent || 0;
-      g.fillStyle = g.strokeStyle = '#000'; g.lineWidth = fs * 0.09; g.lineJoin = 'round';
+      g.fillStyle = g.strokeStyle = '#000'; g.lineJoin = 'round';
       const y = M / 2 + (asc - desc) / 2;
-      g.fillText(String(d), xs[i], y); g.strokeText(String(d), xs[i], y);
+      g.fillText(String(d), xs[i], y);
+      if (st.stroke > 0) { g.lineWidth = fs * st.stroke; g.strokeText(String(d), xs[i], y); }
       masks.push(g.getImageData(0, 0, M, M).data);
     });
     return masks;
   }
 
-  function drawPlate(canvas, plate, cssSize) {
+  function drawPlate(canvas, plate, cssSize, styleOverride) {
+    const st = Object.assign({}, PLATE_STYLE, styleOverride);
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const S = Math.round(cssSize * dpr);
     canvas.width = canvas.height = S;
@@ -65,17 +69,17 @@
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, S, S);
     const r = V.rng(plate.seed);
-    const M = 320, masks = digitMasks(M, plate.digits);
+    const M = 400, masks = digitMasks(M, plate.digits, st);
     const inMask = (k, x, y) => {
       const mx = Math.floor(x / S * M), my = Math.floor(y / S * M);
       if (mx < 0 || my < 0 || mx >= M || my >= M) return false;
       return masks[k][(my * M + mx) * 4 + 3] > 100;
     };
     const R = S * 0.48, cx = S / 2, cy = S / 2;
-    const rMax = S * 0.021, rMin = S * 0.0065, gap = S * 0.0028;
+    const rMax = S * st.rMax, rMin = S * st.rMin, gap = S * 0.0026;
     const cell = 2 * rMax + gap, nCell = Math.ceil(S / cell);
     const grid = new Map(), dots = [];
-    const attempts = 16000;
+    const attempts = Math.round(16000 * Math.pow(0.021 / st.rMax, 2));
     for (let a = 0; a < attempts; a++) {
       const t = a / attempts;
       const rad = rMin + (rMax - rMin) * Math.pow(1 - t, 1.6) * (0.55 + 0.45 * r());

@@ -1,7 +1,7 @@
 /* Offline support for the installed web app.
  * Network first (so updates arrive as soon as the phone is online), cached copy when offline.
  * Bump VERSION when files are added or removed. */
-const VERSION = 'vision-v1';
+const VERSION = 'vision-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/vision.js', 'js/draw.js', 'js/app.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png'
